@@ -281,6 +281,128 @@ public function test_interval_schedule_rejects_fixed_times(): void
     $this->assertDatabaseCount('prescription_items', 0);
 }
 
+public function test_interval_schedule_rejects_ambiguous_numeric_frequency(): void
+{
+    $url = $this->createDraftEndpoint();
+
+    $response = $this->putJson($url, [
+        'prescription_items' => [
+            [
+                'medicine' => 'TEST ONLY - Medicine',
+                'dosage' => '1 tablet',
+                'frequency' => '3',
+                'schedule_type' => 'interval',
+                'as_needed' => false,
+                'interval_hours' => 3,
+                'interval_scope' => 'around_clock',
+                'duration_days' => 10,
+            ],
+        ],
+    ]);
+
+    $response
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors([
+            'prescription_items.0.frequency',
+        ]);
+
+    $this->assertDatabaseCount('prescription_items', 0);
+}
+
+
+public function test_interval_schedule_rejects_conflicting_daily_frequency(): void
+{
+    $url = $this->createDraftEndpoint();
+
+    $response = $this->putJson($url, [
+        'prescription_items' => [
+            [
+                'medicine' => 'TEST ONLY - Medicine',
+                'dosage' => '1 tablet',
+                'frequency' => '3 times daily',
+                'schedule_type' => 'interval',
+                'as_needed' => false,
+                'interval_hours' => 3,
+                'interval_scope' => 'around_clock',
+                'duration_days' => 10,
+            ],
+        ],
+    ]);
+
+    $response
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors([
+            'prescription_items.0.frequency',
+        ]);
+
+    $this->assertDatabaseCount('prescription_items', 0);
+}
+
+public function test_fixed_schedule_accepts_numeric_frequency_with_explicit_times(): void
+{
+    $url = $this->createDraftEndpoint();
+
+    $response = $this->putJson($url, [
+        'prescription_items' => [
+            [
+                'medicine' => 'TEST ONLY - Medicine',
+                'dosage' => '1 tablet',
+                'frequency' => '3',
+                'schedule_type' => 'fixed',
+                'as_needed' => false,
+                'administration_times' => [
+                    '08:00',
+                    '13:00',
+                    '19:00',
+                ],
+                'duration_days' => 10,
+            ],
+        ],
+    ]);
+
+    $response->assertOk();
+
+    $item = PrescriptionItem::firstOrFail();
+
+    $this->assertSame('3', $item->frequency);
+
+    $this->assertSame(
+        ['08:00', '13:00', '19:00'],
+        $item->administration_times
+    );
+}
+
+public function test_fixed_schedule_rejects_mismatched_numeric_frequency(): void
+{
+    $url = $this->createDraftEndpoint();
+
+    $response = $this->putJson($url, [
+        'prescription_items' => [
+            [
+                'medicine' => 'TEST ONLY - Medicine',
+                'dosage' => '1 tablet',
+                'frequency' => '3',
+                'schedule_type' => 'fixed',
+                'as_needed' => false,
+                'administration_times' => [
+                    '08:00',
+                    '20:00',
+                ],
+                'duration_days' => 10,
+            ],
+        ],
+    ]);
+
+    $response
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors([
+            'prescription_items.0.frequency',
+        ]);
+
+    $this->assertDatabaseCount('prescription_items', 0);
+}
+
+
 public function test_valid_interval_schedule_is_saved(): void
 {
     $url = $this->createDraftEndpoint();
@@ -374,5 +496,192 @@ public function test_prn_rejects_recurring_interval_schedule(): void
 
     $this->assertDatabaseCount('prescription_items', 0);
 }
+
+    /**
+     * Two different medications may share the same prescribed time.
+     */
+    public function test_different_medications_can_share_the_same_administration_time(): void
+    {
+        $url = $this->createDraftEndpoint();
+
+        $response = $this->putJson($url, [
+            'prescription_items' => [
+                [
+                    'medicine' => 'TEST ONLY - Medication A',
+                    'frequency' => '1',
+                    'schedule_type' => 'fixed',
+                    'as_needed' => false,
+                    'administration_times' => ['10:15'],
+                ],
+                [
+                    'medicine' => 'TEST ONLY - Medication B',
+                    'frequency' => '1',
+                    'schedule_type' => 'fixed',
+                    'as_needed' => false,
+                    'administration_times' => ['10:15'],
+                ],
+            ],
+        ]);
+
+        $response->assertOk();
+
+        $items = PrescriptionItem::orderBy('id')->get();
+
+        $this->assertCount(2, $items);
+
+        $this->assertSame(
+            'TEST ONLY - Medication A',
+            $items[0]->medicine
+        );
+
+        $this->assertSame(
+            'TEST ONLY - Medication B',
+            $items[1]->medicine
+        );
+
+        $this->assertSame(
+            ['10:15'],
+            $items[0]->administration_times
+        );
+
+        $this->assertSame(
+            ['10:15'],
+            $items[1]->administration_times
+        );
+    }
+
+    /**
+     * Duplicate clock times within one medication must be rejected.
+     */
+    public function test_duplicate_times_within_one_medication_are_rejected(): void
+    {
+        $url = $this->createDraftEndpoint();
+
+        $response = $this->putJson($url, [
+            'prescription_items' => [
+                [
+                    'medicine' => 'TEST ONLY - Medication A',
+                    'schedule_type' => 'fixed',
+                    'as_needed' => false,
+                    'administration_times' => [
+                        '10:15',
+                        '10:15',
+                    ],
+                ],
+            ],
+        ]);
+
+        $response
+            ->assertStatus(422)
+            ->assertJsonValidationErrors([
+                'prescription_items.0.administration_times.1',
+            ]);
+
+        $this->assertDatabaseCount('prescription_items', 0);
+    }
+
+    public function test_named_administration_time_indexes_are_rejected(): void
+    {
+        $url = $this->createDraftEndpoint();
+
+        $response = $this->putJson($url, [
+            'prescription_items' => [
+                [
+                    'medicine' => 'TEST ONLY - Medication A',
+                    'schedule_type' => 'fixed',
+                    'as_needed' => false,
+                    'administration_times' => [
+                        'first' => '10:15', 'second' => '10:15',
+                    ],
+                ],
+            ],
+        ]);
+
+        $response
+            ->assertStatus(422)
+            ->assertJsonValidationErrors([
+                'prescription_items.0.administration_times',
+            ]);
+
+        $this->assertDatabaseCount('prescription_items', 0);
+    }
+
+    public function test_non_sequential_administration_time_indexes_are_rejected(): void
+    {
+        $url = $this->createDraftEndpoint();
+
+        $response = $this->putJson($url, [
+            'prescription_items' => [
+                [
+                    'medicine' => 'TEST ONLY - Medication A',
+                    'schedule_type' => 'fixed',
+                    'as_needed' => false,
+                    'administration_times' => [
+                        2 => '08:00', 5 => '12:00',
+                    ],
+                ],
+            ],
+        ]);
+
+        $response
+            ->assertStatus(422)
+            ->assertJsonValidationErrors([
+                'prescription_items.0.administration_times',
+            ]);
+
+        $this->assertDatabaseCount('prescription_items', 0);
+    }
+
+    public function test_named_prescription_item_indexes_are_rejected(): void
+    {
+        $url = $this->createDraftEndpoint();
+
+        $response = $this->putJson($url, [
+            'prescription_items' => [
+                'first' => [
+                    'medicine' => 'TEST ONLY - Medication A',
+                    'schedule_type' => 'fixed',
+                    'as_needed' => false,
+                    'administration_times' => [
+                        '10:15', '10:15',
+                    ],
+                ],
+            ],
+        ]);
+
+        $response
+            ->assertStatus(422)
+            ->assertJsonValidationErrors([
+                'prescription_items',
+            ]);
+
+        $this->assertDatabaseCount('prescription_items', 0);
+    }
+
+    public function test_non_sequential_prescription_item_indexes_are_rejected(): void
+    {
+        $url = $this->createDraftEndpoint();
+
+        $response = $this->putJson($url, [
+            'prescription_items' => [
+                3 => [
+                    'medicine' => 'TEST ONLY - Medication A',
+                    'schedule_type' => 'fixed',
+                    'as_needed' => false,
+                    'administration_times' => [
+                        '08:00', '12:00',
+                    ],
+                ],
+            ],
+        ]);
+
+        $response
+            ->assertStatus(422)
+            ->assertJsonValidationErrors([
+                'prescription_items',
+            ]);
+
+        $this->assertDatabaseCount('prescription_items', 0);
+    }
 
 }

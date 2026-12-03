@@ -486,4 +486,25 @@ Route::post(
         '/patient/medication-doses',
         [PatientMedicationDoseController::class, 'index']
     );
+
+    /*
+    |--------------------------------------------------------------------------
+    | Patient Mobile - Confirmed Scheduled Medication Occasions
+    |--------------------------------------------------------------------------
+    |
+    | Returns confirmed occasions for a requested date.
+    | Authentication and patient ownership are enforced.
+    */
+
+    Route::middleware('role:patient')->get(
+        '/patient/medication-doses/scheduled',
+        [PatientMedicationDoseController::class, 'scheduled']
+    );
+
+    Route::middleware('role:patient')->get(
+        '/patient/medication-doses/monthly',
+        [PatientMedicationDoseController::class, 'monthly']
+    );
+
+
 });

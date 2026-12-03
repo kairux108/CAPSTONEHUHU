@@ -34,11 +34,6 @@ class MedicationDoseLog extends Model
     |
     | PostgreSQL uses TIMESTAMPTZ for taken_at.
     |
-    | Laravel normally formats database timestamps without
-    | a timezone offset. On a PostgreSQL connection using
-    | UTC+8, a UTC timestamp can then be interpreted as
-    | Philippine local time.
-    |
     | Preserve the explicit +00:00 offset when writing so
     | PostgreSQL stores the correct instant.
     */
@@ -50,6 +45,31 @@ class MedicationDoseLog extends Model
                 ->utc()
                 ->startOfSecond()
                 ->format('Y-m-d H:i:sP');
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Store Doctor-Defined Scheduled Time With Explicit UTC Offset
+    |--------------------------------------------------------------------------
+    |
+    | scheduled_for represents the prescribed dosing occasion.
+    | It is separate from the patient's reported taken_at time.
+    |
+    | Keep null for medication records without a verified
+    | scheduled occurrence.
+    |
+    | Preserve an explicit UTC offset for PostgreSQL TIMESTAMPTZ.
+    */
+
+    public function setScheduledForAttribute($value): void
+    {
+        $this->attributes['scheduled_for'] =
+            $value === null
+                ? null
+                : CarbonImmutable::parse($value)
+                    ->utc()
+                    ->startOfSecond()
+                    ->format('Y-m-d H:i:sP');
     }
 
     /*

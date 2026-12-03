@@ -144,7 +144,7 @@ class ConsultationController extends Controller
                 ],
 
                 'prescription_items' => [
-                    'sometimes', 'array', 'max:20',
+                    'sometimes', 'array', 'list', 'max:20',
                 ],
                 'prescription_items.*' => [
                     'array:medicine,strength,dosage,frequency,duration_days,duration,instructions,schedule_type,as_needed,administration_times,interval_hours,interval_scope,meal_relation,timing_instructions',
@@ -201,17 +201,50 @@ class ConsultationController extends Controller
                     'prohibited_unless:prescription_items.*.schedule_type,fixed',
                     'nullable',
                     'array',
+                    'list',
                     'min:1',
                     'max:12',
                 ],
 
 
+
                 'prescription_items.*.administration_times.*' => [
                     'required',
                     'date_format:H:i',
-                    'distinct:strict',
-                ],
 
+                    // Reject duplicate times only within the same medication.
+                    // Different medications may share the same prescribed time.
+                    function ($attribute, $value, $fail) {
+                        if (!preg_match(
+                            '/^prescription_items\.(\d+)\.administration_times\.(\d+)$/',
+                            $attribute,
+                            $matches
+                        )) {
+                            return;
+                        }
+
+                        $medicationIndex = (int) $matches[1];
+                        $timeIndex = (int) $matches[2];
+
+                        $times = request()->input(
+                            "prescription_items.{$medicationIndex}.administration_times",
+                            []
+                        );
+
+                        if (!is_array($times) || !array_is_list($times)) {
+                            return;
+                        }
+
+                        // Only compare with earlier times of THIS medication.
+                        $previousTimes = array_slice($times, 0, $timeIndex);
+
+                        if (in_array($value, $previousTimes, true)) {
+                            $fail(
+                                'Duplicate administration times are not allowed within the same medication.'
+                            );
+                        }
+                    },
+                ],
                 // Hourly interval
 
                 'prescription_items.*.interval_hours' => [
@@ -262,18 +295,115 @@ class ConsultationController extends Controller
                 | separately from recurring medication schedules.
                 */
 
-                foreach (($data['prescription_items'] ?? []) as $index => $item) {
-                    $asNeeded = (bool) ($item['as_needed'] ?? false);
-                    $scheduleType = $item['schedule_type'] ?? null;
+            foreach (($data['prescription_items'] ?? []) as $index => $item) {
+                $asNeeded = (bool) ($item['as_needed'] ?? false);
+                $scheduleType = $item['schedule_type'] ?? null;
 
-                    if ($asNeeded && $scheduleType === 'interval') {
+                /*
+                |--------------------------------------------------------------------------
+                | Reject Ambiguous Numeric-Only Frequency
+                |--------------------------------------------------------------------------
+                |
+                | A value such as "3" does not explain whether
+                | the doctor means three times daily, every
+                | three hours, or another instruction.
+                |
+                | CURA must not interpret this automatically.
+                */
+
+
+            $frequency = trim((string) ($item['frequency'] ?? ''));
+
+            if (
+                $frequency !== '' &&
+                preg_match('/^[0-9]+$/D', $frequency) === 1
+            ) {
+                /*
+                |--------------------------------------------------------------------------
+                | Flexible Doctor-Defined Numeric Frequency
+                |--------------------------------------------------------------------------
+                |
+                | A numeric frequency is accepted only when the doctor
+                | specifies a fixed schedule with the same number of
+                | administration times.
+                |
+                | CURA does not generate or modify medication times.
+                */
+
+                $isFixedSchedule = $scheduleType === 'fixed';
+
+                $administrationTimes =
+                    $item['administration_times'] ?? [];
+
+                $hasExplicitTimes =
+                    $isFixedSchedule &&
+                    is_array($administrationTimes) &&
+                    count($administrationTimes) > 0;
+
+                $frequencyMatches =
+                    $hasExplicitTimes &&
+                    (int) $frequency === count($administrationTimes);
+
+                if (!$frequencyMatches) {
+                    throw ValidationException::withMessages([
+                        "prescription_items.{$index}.frequency" =>
+                            'Numeric frequency must match the number of doctor-specified fixed administration times. Otherwise, clarify the frequency.',
+                    ]);
+                }
+            }
+
+
+                /*
+                |--------------------------------------------------------------------------
+                | Prevent PRN and Recurring Interval Conflict
+                |--------------------------------------------------------------------------
+                */
+
+                if ($asNeeded && $scheduleType === 'interval') {
+                    throw ValidationException::withMessages([
+                        "prescription_items.{$index}.schedule_type" =>
+                            'As-needed (PRN) medication cannot use a recurring interval schedule.',
+                    ]);
+                }
+
+                /*
+                |--------------------------------------------------------------------------
+                | Detect Explicit Daily Frequency / Interval Conflicts
+                |--------------------------------------------------------------------------
+                |
+                | Only compare clearly stated "N times daily" instructions
+                | with around-the-clock intervals.
+                |
+                | CURA does not calculate or prescribe a replacement schedule.
+                | The doctor must clarify conflicting instructions.
+                */
+
+                $frequency = trim((string) ($item['frequency'] ?? ''));
+
+                if (
+                    $scheduleType === 'interval' &&
+                    ($item['interval_scope'] ?? null) === 'around_clock' &&
+                    preg_match(
+                        '/^([1-9][0-9]*)\s+times?\s+(?:daily|per\s+day|a\s+day)$/i',
+                        $frequency,
+                        $matches
+                    ) === 1
+                ) {
+                    $timesPerDay = (int) $matches[1];
+                    $intervalHours = (int) ($item['interval_hours'] ?? 0);
+
+                    if (
+                        $intervalHours > 0 &&
+                        $timesPerDay * $intervalHours !== 24
+                    ) {
                         throw ValidationException::withMessages([
-                            "prescription_items.{$index}.schedule_type" =>
-                                'As-needed (PRN) medication cannot use a recurring interval schedule.',
+                            "prescription_items.{$index}.frequency" =>
+                                'The daily frequency conflicts with the around-the-clock interval. Please clarify the prescription schedule.',
                         ]);
                     }
                 }
 
+            }
 
             $consultation = Consultation::query()
                 ->where('queue_entry_id', $entry->id)

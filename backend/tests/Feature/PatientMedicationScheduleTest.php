@@ -181,6 +181,10 @@ class PatientMedicationScheduleTest extends TestCase
                 $prescription->id
             )
             ->assertJsonPath(
+                'medications.0.prescriber_name',
+                $doctor->name
+            )
+            ->assertJsonPath(
                 'medications.0.schedule_type',
                 'fixed'
             )

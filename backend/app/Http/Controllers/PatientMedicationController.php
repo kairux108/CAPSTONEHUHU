@@ -58,7 +58,11 @@ class PatientMedicationController extends Controller
                         }
                     );
             })
-            ->with('items')
+
+            ->with([
+                'items',
+                'issuingDoctor:id,name',
+            ])
             ->orderByDesc('issued_at')
             ->orderByDesc('id')
             ->get();
@@ -77,6 +81,9 @@ class PatientMedicationController extends Controller
                             'id' => $item->id,
 
                             'prescription_id' => $prescription->id,
+                            // Doctor who issued this prescription.
+                            'prescriber_name' => $prescription->issuingDoctor?->name,
+
 
                             'medicine' => $item->medicine,
                             'strength' => $item->strength,

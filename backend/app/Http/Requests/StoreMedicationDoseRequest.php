@@ -31,6 +31,7 @@ class StoreMedicationDoseRequest extends FormRequest
                 'uuid',
             ],
 
+
             // Patient-reported time, including timezone.
             // Example: 2026-11-18T20:30:00+08:00
 
@@ -38,6 +39,27 @@ class StoreMedicationDoseRequest extends FormRequest
                 'required',
                 'date_format:Y-m-d\TH:i:sP,Y-m-d\TH:i:s.vP,Y-m-d\TH:i:s.v\Z',
             ],
+
+            /*
+            |--------------------------------------------------------------------------
+            | Doctor-Defined Scheduled Occasion
+            |--------------------------------------------------------------------------
+            |
+            | These values identify the selected prescribed occasion.
+            | The controller must verify them against the doctor's
+            | issued prescription before saving a dose.
+            */
+
+            'schedule_date' => [
+                'required_with:schedule_time',
+                'date_format:Y-m-d',
+            ],
+
+            'schedule_time' => [
+                'required_with:schedule_date',
+                'date_format:H:i',
+            ],
+
 
 
             // These fields must always be assigned

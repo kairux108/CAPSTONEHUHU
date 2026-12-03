@@ -113,4 +113,39 @@ class MedicationDoseLogMigrationTest extends TestCase
             'request_id must have a unique index.'
         );
     }
+
+public function test_scheduled_dose_occurrence_has_unique_index(): void
+{
+    $indexes = DB::select(
+        "PRAGMA index_list('medication_dose_logs')"
+    );
+
+    $hasUniqueScheduledDoseIndex = false;
+
+    foreach ($indexes as $index) {
+        if ((int) $index->unique !== 1) {
+            continue;
+        }
+
+        $columns = collect(
+            DB::select(
+                "PRAGMA index_info('{$index->name}')"
+            )
+        )->pluck('name')->all();
+
+        if ($columns === [
+            'prescription_item_id',
+            'scheduled_for',
+        ]) {
+            $hasUniqueScheduledDoseIndex = true;
+            break;
+        }
+    }
+
+    $this->assertTrue(
+        $hasUniqueScheduledDoseIndex,
+        'Each prescribed medication occurrence must have a unique index.'
+    );
+}
+
 }
