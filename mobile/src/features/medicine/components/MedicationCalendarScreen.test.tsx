@@ -99,7 +99,7 @@ describe('CURA Medication Calendar', () => {
     );
 
     // Both medications share one 08:00 time group.
-    expect(screen.getByText('08:00')).toBeTruthy();
+    expect(screen.getByText('8:00 AM')).toBeTruthy();
     expect(screen.getByText('2 medications')).toBeTruthy();
 
     // Both medications remain visible.
@@ -316,7 +316,7 @@ describe('CURA Medication Calendar', () => {
     );
 
     // Only A and B belong to the 08:00 fixed-time group.
-    expect(screen.getByText('08:00')).toBeTruthy();
+    expect(screen.getByText('8:00 AM')).toBeTruthy();
     expect(screen.getByText('2 medications')).toBeTruthy();
 
     // The as-needed medication remains visible
