@@ -1,10 +1,47 @@
 
 import { Ionicons } from '@expo/vector-icons';
-import { Tabs } from 'expo-router';
+import { Redirect, Tabs } from 'expo-router';
+
+import {
+  ActivityIndicator,
+  StyleSheet,
+  View,
+} from 'react-native';
+
+import useAuth from '../../features/auth/hooks/useAuth';
 
 import { Colors } from '../../constants/colors';
 
 export default function TabsLayout() {
+  const {
+    authenticated,
+    loading,
+  } = useAuth();
+
+  // Wait for session restoration before
+  // rendering protected patient screens.
+
+  if (loading) {
+    return (
+      <View style={styles.loading}>
+        <ActivityIndicator
+          size="large"
+          color={Colors.primary}
+          accessibilityLabel="Restoring CURA session"
+        />
+      </View>
+    );
+  }
+
+  // Never mount patient tabs without
+  // an authenticated session.
+
+  if (!authenticated) {
+    return (
+      <Redirect href="/(auth)/login" />
+    );
+  }
+
   return (
     <Tabs
       screenOptions={{
@@ -148,3 +185,12 @@ export default function TabsLayout() {
     </Tabs>
   );
 }
+
+const styles = StyleSheet.create({
+  loading: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: Colors.background,
+  },
+});
