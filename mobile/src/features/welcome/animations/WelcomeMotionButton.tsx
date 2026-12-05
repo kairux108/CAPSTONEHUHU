@@ -98,9 +98,14 @@ export default function WelcomeMotionButton({
     onPressOut?.(event);
   };
 
+  const pressableState = {
+    pressed,
+    hovered: false,
+  };
+
   const originalStyle =
     typeof style === 'function'
-      ? style({ pressed, hovered: false })
+      ? style(pressableState)
       : style;
 
   return (
